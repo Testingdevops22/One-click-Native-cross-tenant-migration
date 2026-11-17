@@ -1,0 +1,15 @@
+{
+  "_help": "How a master batch list (like CLIENT-MASS046-1st.csv) is split into sub-batches. Users are grouped by migration window (or by region/country when there is no window column), then cut into sub-batches of batchSize. A last remainder of up to (overflowMax - batchSize) users joins the previous sub-batch instead of making a tiny one. Each window gives the region tag used in names (INDIA / EU / AMERICAS) and the cutover time: '@ T-1' means the cutover runs the day before the programme T-0.",
+  "batchSize": 250,
+  "overflowMax": 300,
+  "windows": [
+    { "match": "Window 1", "region": "INDIA", "label": "APAC window" },
+    { "match": "Window 2", "region": "EU", "label": "EMEA window" },
+    { "match": "Window 3", "region": "AMERICAS", "label": "Americas window" }
+  ],
+  "countryRegion": {
+    "india": "INDIA", "japan": "INDIA", "thailand": "INDIA", "philippines": "INDIA", "singapore": "INDIA", "australia": "INDIA", "china": "INDIA", "malaysia": "INDIA",
+    "united kingdom": "EU", "ireland": "EU", "germany": "EU", "switzerland": "EU", "romania": "EU", "france": "EU", "spain": "EU", "italy": "EU", "netherlands": "EU", "poland": "EU", "united arab emirates": "EU",
+    "united states": "AMERICAS", "canada": "AMERICAS", "mexico": "AMERICAS", "brazil": "AMERICAS", "unable to identify country": "AMERICAS"
+  }
+}

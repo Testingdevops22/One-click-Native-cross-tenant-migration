@@ -1,0 +1,15 @@
+{
+  "_help": "Loaded once, the first time the hub starts in Entra ID mode with nobody in it. Fill each email with the person's work sign-in (UPN) so their Microsoft sign-in lands on this entry. Roles: manager, lead, engineer (leads and managers approve removals and cutover). parent = who they report to. After the first start, manage people on the Team page instead.",
+  "people": [
+    { "id": "pm-anshul", "name": "Anshul Khare", "email": "", "role": "manager", "parent": null, "title": "Project Manager" },
+    { "id": "sa-himanshu", "name": "Himanshu", "email": "", "role": "lead", "parent": "pm-anshul", "title": "Solution Architect" },
+    { "id": "se-priyanshu", "name": "Priyanshu Upadhyay", "email": "", "role": "lead", "parent": "sa-himanshu", "title": "Sr. Engineer" },
+    { "id": "eng-poornima", "name": "Poornima", "email": "", "role": "engineer", "parent": "se-priyanshu", "title": "Migration Engineer" },
+    { "id": "eng-rohit", "name": "Rohit", "email": "", "role": "engineer", "parent": "se-priyanshu", "title": "Migration Engineer" },
+    { "id": "eng-anchal", "name": "Anchal", "email": "", "role": "engineer", "parent": "se-priyanshu", "title": "Migration Engineer" },
+    { "id": "eng-julie", "name": "Julie", "email": "", "role": "engineer", "parent": "se-priyanshu", "title": "Migration Engineer" },
+    { "id": "eng-vikram", "name": "Vikram", "email": "", "role": "engineer", "parent": "se-priyanshu", "title": "Migration Engineer" },
+    { "id": "eng-roshan", "name": "Roshan", "email": "", "role": "engineer", "parent": "se-priyanshu", "title": "Migration Engineer" },
+    { "id": "eng-bhairavi", "name": "Bhairavi", "email": "", "role": "engineer", "parent": "se-priyanshu", "title": "Migration Engineer" }
+  ]
+}

@@ -1,0 +1,26 @@
+# Deploys every push to main to the hub VM, after the checks pass.
+# Runs on the self-hosted runner installed on the client hub VM (scripts/install-runner.ps1, label oc-hub).
+# The runner calls out to GitHub; nothing on the VM is exposed. Data, runtime and certificates on the VM are never touched.
+name: Deploy to hub VM
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+concurrency:
+  group: deploy-hub
+  cancel-in-progress: false
+permissions:
+  contents: read
+jobs:
+  checks:
+    uses: ./.github/workflows/ci.yml
+  deploy:
+    needs: checks
+    runs-on: [self-hosted, windows, oc-hub]
+    timeout-minutes: 15
+    environment: hub
+    steps:
+      - uses: actions/checkout@v4
+      - name: Copy the new version and restart the hub
+        shell: powershell
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\deploy.ps1

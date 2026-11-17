@@ -1,0 +1,11 @@
+{
+  "name": "one-click-migration",
+  "version": "2.1.0",
+  "description": "Team hub for cross-tenant Exchange Online and OneDrive migration waves: Microsoft sign-in, phase plan T-14 to T-0, parallel PowerShell, approvals, calendar, reports, alerts, AI PM and MCP.",
+  "private": true,
+  "license": "UNLICENSED",
+  "main": "server.js",
+  "engines": { "node": ">=18" },
+  "scripts": { "start": "node server.js", "demo": "OC_DATA=./data-demo node server.js", "mcp": "node tools/mcp-stdio.js" },
+  "dependencies": {}
+}

@@ -1,0 +1,8 @@
+{
+  "_placeholder": true,
+  "_help": "Slot for the client runbook. When the template arrives: save it as config/runbook-template.xlsx, set _placeholder to false, and for each task id (see lib/phases.js) say where its values go. Values you can use: status, result, by, date, scripts, screenshots, log. 'party' limits a step to 1st or 3rd party tooling.",
+  "party": "1st",
+  "steps": {
+    "_example_t14.preflight": { "sheet": "Runbook", "row": 12, "cells": { "F": "status", "G": "result", "H": "by", "I": "date" }, "screenshotCell": "J12" }
+  }
+}

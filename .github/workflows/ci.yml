@@ -1,0 +1,30 @@
+# Checks every push and pull request on GitHub's own machines. Nothing here touches a tenant or the hub VM.
+name: CI
+on:
+  push:
+    branches-ignore: [main]
+  pull_request:
+  workflow_call:
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: JavaScript syntax
+        run: for f in server.js agent.js lib/*.js public/*.js tools/*.js tests/*.js; do node --check "$f" || exit 1; done
+      - name: PowerShell parse (launchers, host, every PowerShell step)
+        run: node tests/ps-parse.js
+      - name: Microsoft sign-in (simulated Entra ID)
+        run: node tests/auth.test.js
+      - name: Hub + sub-hub agent smoke test
+        run: node tests/smoke.js
+      - name: No secrets committed
+        run: |
+          if grep -RInE "(client_secret|OC_AUTH_SECRET|OC_TLS_PASS|ANTHROPIC_API_KEY)\s*[:=]\s*['\"][A-Za-z0-9~._-]{12,}" --include=*.js --include=*.ps1 --include=*.json . ; then echo "A secret value seems to be committed"; exit 1; fi
+          if git ls-files | grep -E '^(data|data-live|runtime)/|\.pfx$' ; then echo "Data, runtime or certificate files must not be committed"; exit 1; fi
