@@ -13,6 +13,8 @@ const VERSION = require('./package.json').version;
 
 const arg = (n, d) => { const i = process.argv.indexOf('--' + n); return i > 0 ? (process.argv[i + 1] && !process.argv[i + 1].startsWith('--') ? process.argv[i + 1] : true) : d; };
 const HUB = String(arg('hub', process.env.OC_HUB || '')).replace(/\/+$/, '');
+/* the hub listens on IPv4 127.0.0.1; "localhost" can resolve to IPv6 ::1 first on macOS and be refused */
+const HUB_URL = HUB.replace(/^(https?:\/\/)localhost(?=[:/]|$)/i, '$1127.0.0.1');
 const KEY = String(arg('key', process.env.OC_AGENT_KEY || ''));
 const INSECURE = !!arg('insecure', process.env.OC_INSECURE === '1');
 if (!/^https?:\/\//.test(HUB) || !/^ocp_/.test(KEY)) { console.error('\n  Usage: node agent.js --hub https://<hub>:4370 --key ocp_...   (get the key from the hub: Team > Connect my VM)\n'); process.exit(1); }
@@ -33,7 +35,7 @@ const sess = key => { if (!sessions.has(key)) { const s = new Session(key, local
 /* ---- http ---- */
 function req(method, p, body, timeout = 35000) {
   return new Promise((resolve, reject) => {
-    const u = new URL(HUB + p); const lib = u.protocol === 'https:' ? https : http; const data = body ? Buffer.from(JSON.stringify(body)) : null;
+    const u = new URL(HUB_URL + p); const lib = u.protocol === 'https:' ? https : http; const data = body ? Buffer.from(JSON.stringify(body)) : null;
     const r = lib.request(u, { method, timeout, rejectUnauthorized: !INSECURE, headers: { Authorization: `Bearer ${KEY}`, 'X-OC': '1', 'Content-Type': 'application/json', ...(data ? { 'Content-Length': data.length } : {}) } }, res => {
       let t = ''; res.setEncoding('utf8'); res.on('data', d => t += d); res.on('end', () => { if (res.statusCode >= 400) { const e = new Error((() => { try { return JSON.parse(t).error; } catch { return t.slice(0, 200); } })() || `HTTP ${res.statusCode}`); e.status = res.statusCode; return reject(e); } try { resolve(t ? JSON.parse(t) : {}); } catch { resolve({}); } });
     });

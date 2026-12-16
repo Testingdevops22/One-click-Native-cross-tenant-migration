@@ -12,7 +12,7 @@ const http = require('http'), https = require('https'), fs = require('fs'), path
 const { spawn } = require('child_process');
 const { Store } = require('./lib/store'), { Auth } = require('./lib/auth'), { Runner } = require('./lib/runner'), { AgentHub } = require('./lib/agentlink'), { Notifier } = require('./lib/notify');
 const { Engine } = require('./lib/engine'), { Docs } = require('./lib/docs'), { makeTools } = require('./lib/tools'), MCP = require('./lib/mcp'), AI = require('./lib/ai');
-const BATCH = require('./lib/batching'), SCHED = require('./lib/schedule'), RUNBOOK = require('./lib/runbook'), DEMO = require('./lib/demo'), PS = require('./lib/ps'), RULES = require('./lib/rules');
+const PIM = require('./lib/pim'), BATCH = require('./lib/batching'), SCHED = require('./lib/schedule'), RUNBOOK = require('./lib/runbook'), DEMO = require('./lib/demo'), PS = require('./lib/ps'), RULES = require('./lib/rules');
 const { PHASES, taskById } = require('./lib/phases'); const CAL = require('./lib/calendar');
 const { lc, id, csvObjects, toCsv, ymdLocal, addDays, parseCsv } = require('./lib/util'); const { writeXlsx } = require('./lib/xlsx');
 
@@ -234,6 +234,20 @@ async function route(req, res, u, P, me) {
     store.audit(w, { person: me.id, action: 'wave.update', fields: Object.keys(b) }); changed(); emit({ type: 'calendar' }); return send(res, 200, engine.publicWave(w)); }
   if (!sub && M === 'DELETE') { need(isLead(me), 403, 'Leads and managers only'); need(!engine.isRunning(w), 409, 'Stop the running phase first'); store.deleteWave(w.id); emit({ type: 'waves' }); return send(res, 200, { ok: true }); }
   if (sub === '/users' && M === 'POST') { need(canEditWave(me, w), 403, 'Not your wave'); need(!engine.isRunning(w), 409, 'A phase is running'); const b = await body(); const users = BATCH.parseMaster(b.xlsx ? b : { csv: b.csv }).users.map(u => ({ ...u, region: u.region || w.settings.region })); need(users.length, 400, 'No user rows found'); w.users = users; w.findings = []; w.tasks = {}; w.data = {}; w.reports = {}; w.evidence = []; store.audit(w, { person: me.id, action: 'users.import', count: users.length }); store.activity({ person: me.id, action: 'users.import', wave: w.id, waveName: w.name, text: `Imported ${users.length} users into ${w.name}` }); changed(); return send(res, 200, engine.publicWave(w)); }
+  /* PIM: read-only refresh or activation, outside any task. Never required for steps to run. */
+  if (sub === '/pim' && M === 'GET') return send(res, 200, PIM.view(w));
+  if (sub === '/pim' && M === 'POST') {
+    const b = await body(), side = b.side === 'target' ? 'target' : 'source', act = b.action === 'activate' ? 'activate' : 'refresh', who = me.email || me.name;
+    const roles = (Array.isArray(b.roles) && b.roles.length ? b.roles : (w.settings.pim?.[side] || [])).filter(Boolean).map(String);
+    if (w.demo) { PIM.record(w, side, act === 'activate' ? DEMO.simulate(side, 'pim', { roles, hours: w.settings.pim?.hours || 8 }, w).roles : roles.map(r => PIM.isActive((w.data.pim?.[side] || {})[r]) ? { role: r, state: 'active', start: w.data.pim[side][r].activatedAt, until: w.data.pim[side][r].until } : { role: r, state: 'eligible' }), who); changed(); return send(res, 200, PIM.view(w)); }
+    const ss = runner.sess(me.id, side); need(ss.connected.graph, 400, `Sign in to the ${side} tenant first (Sessions bar at the top of the wave). PIM uses that Microsoft sign-in.`);
+    need(act === 'refresh' || roles.length, 400, `No PIM roles listed for the ${side} tenant (wave Settings > PIM roles).`);
+    const hours = Math.max(1, Math.min(24, Number(b.hours || w.settings.pim?.hours || 8)));
+    const r = await ss.run(PS.wrap(act === 'activate' ? { roles, hours, justification: w.settings.pim?.justification || `Cross-tenant migration ${engine.names(w).batch}`, ticket: w.settings.pim?.ticket || '' } : {}, act === 'activate' ? PS.pim : PS.pimStatus), line => store.log(w, 'pim', `${side}: ${line}`));
+    PIM.record(w, side, (r.results.pop() || {}).roles || [], who);
+    store.audit(w, { person: me.id, action: 'pim.' + act, side, roles: act === 'activate' ? roles : undefined });
+    if (act === 'activate') store.activity({ person: me.id, action: 'pim.activate', wave: w.id, waveName: w.name, text: `PIM activation in ${side}: ${roles.join(', ')}` });
+    changed(); return send(res, 200, PIM.view(w)); }
   if (sub === '/removelist' && M === 'POST') { const b = await body(); const text = String(b.list || ''); const list = /,|\n/.test(text) && /userprincipalname|emailaddress/i.test(text.split('\n')[0]) ? csvObjects(text).rows.map(r => Object.values(r).find(v => /@/.test(v))).filter(Boolean) : text.split(/[\s,;]+/).filter(x => x.includes('@')); w.data.removeList = [...new Set(list.map(lc))]; store.audit(w, { person: me.id, action: 'removelist.set', count: w.data.removeList.length }); changed(); return send(res, 200, { ok: true, count: w.data.removeList.length }); }
   const ph = /^\/phases\/(\w+)\/(run|stop)$/.exec(sub);
   if (ph && M === 'POST') { need(PHASES.some(p => p.id === ph[1]), 404, 'No such phase');
@@ -287,7 +301,10 @@ const handler = async (req, res) => {
     /* sign-in */
     if (P === '/auth/login') { const base = store.hub().auth.redirectUri || `${secure ? 'https' : 'http'}://${req.headers.host}/auth/callback`; res.writeHead(302, { Location: auth.loginUrl(base) }); return res.end(); }
     if (P === '/auth/callback') { try { const p = await auth.callback(Object.fromEntries(u.searchParams)); auth.setCookie(res, auth.createSession(p, { ip: req.socket.remoteAddress, ua: req.headers['user-agent'] }), secure); store.activity({ person: p.id, action: 'signin', text: 'Signed in with Microsoft', ip: req.socket.remoteAddress }); notifier.send('signIn', { title: `${p.name} signed in`, text: new Date().toLocaleString() }, store.chain(p.id)).catch(() => { }); res.writeHead(302, { Location: '/#/today' }); return res.end(); }
-      catch (e) { return send(res, 400, `<p style="font-family:sans-serif">Sign-in failed: ${String(e.message).replace(/</g, '&lt;')}</p><p><a href="/">Try again</a></p>`, 'text/html; charset=utf-8'); } }
+      catch (e) {
+        if (e.code === 'STATE' && auth.fromRequest(req)?.via === 'cookie') { res.writeHead(302, { Location: '/#/today' }); return res.end(); }   /* second load of an already-finished sign-in */
+        console.log(`  ! Microsoft sign-in failed: ${e.message}`); store.activity({ person: 'system', action: 'signin.failed', text: `Microsoft sign-in failed: ${String(e.message).slice(0, 300)}` });
+        return send(res, 400, `<div style="font-family:sans-serif;max-width:640px;margin:60px auto;line-height:1.5"><h2>Sign-in failed</h2><p>${String(e.message).replace(/</g, '&lt;')}</p><p><a href="/auth/login">Sign in with Microsoft again</a> · <a href="/">Back to the hub</a></p><p style="color:#667;font-size:13px">Open the hub at the same address every time (http://localhost:4370 on a Mac). If it keeps failing, start the hub with <code>./start.sh live pick</code> to get the person picker back.</p></div>`, 'text/html; charset=utf-8'); } }
     if (P === '/api/auth/demo' && M === 'POST') { need(store.hub().auth.mode === 'demo', 403, 'Demo sign-in is off'); const b = await readBody(req); const p = store.person(b.pid); need(p, 404, 'No such person'); auth.setCookie(res, auth.createSession(p), secure); store.activity({ person: p.id, action: 'signin', text: 'Signed in (demo)' }); return send(res, 200, { ok: true }); }
     if (P === '/api/auth/logout' && M === 'POST') { const s = auth.fromRequest(req); auth.end(req); auth.clearCookie(res); if (s) { store.activity({ person: s.person.id, action: 'signout', text: 'Signed out' }); runner.stopAll(s.person.id); } return send(res, 200, { ok: true }); }
     if (P === '/api/me') { const s = auth.fromRequest(req); const h = store.hub(); if (!s) return send(res, 401, { mode: h.auth.mode, live: LIVE, org: h.orgName, demoPeople: h.auth.mode === 'demo' ? store.people().map(pub) : undefined }); return send(res, 200, { me: pub(s.person), chain: store.chain(s.person.id).map(pub), org: h.orgName, mode: h.auth.mode, live: LIVE, publicUrl: h.publicUrl || `${secure ? 'https' : 'http'}://${req.headers.host}`, ai: !!process.env[h.ai?.keyEnv || 'ANTHROPIC_API_KEY'] }); }
